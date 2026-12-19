@@ -8,7 +8,7 @@ import FFmpeg from './utils/ffmpeg.js';
 import type { MusicData } from './types.js';
 import type { FFmpegConstructorOptions } from './utils/ffmpeg.js';
 
-const db = new MusicDatabase('./data/touhou.db');
+const db = new MusicDatabase(config.musicDatabase);
 
 const playlist: MusicData[] = db.random(10);
 function getNextSong() {
