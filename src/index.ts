@@ -45,7 +45,11 @@ const pcmSource = new RadioSource({
     cacheSize: config.musicCacheSize,
 });
 const sources = {
-    aac: pcmSource.pipe(transformIntoAAC).pipe(new StreamPusher('aac-pusher')),
-    mp3: pcmSource.pipe(transformIntoMP3).pipe(new StreamPusher('aac-pusher')),
+    aac: pcmSource
+        .pipe(transformIntoAAC)
+        .pipe(new StreamPusher({ name: 'aac-pusher', mime: 'audio/aac' })),
+    mp3: pcmSource
+        .pipe(transformIntoMP3)
+        .pipe(new StreamPusher({ name: 'mp3-pusher', mime: 'audio/mpeg' })),
 };
 startServer({ port: config.serverPort, pushers: sources });

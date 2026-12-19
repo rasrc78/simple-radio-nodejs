@@ -3,7 +3,7 @@ import { Writable } from 'node:stream';
 import { parse } from 'node:path';
 import { globalLogger, AppError } from './common.js';
 import type { StreamCallback } from './types.js';
-import type { Server } from 'node:http';
+import type { Server, ServerResponse } from 'node:http';
 
 const loaclLogger = globalLogger.child({ module: 'server' });
 
@@ -11,6 +11,11 @@ interface ServerOptions {
     port: number;
     pushers: Record<string, StreamPusher>;
 }
+interface PusherOptions {
+    name?: string;
+    mime: string;
+}
+
 export function startServer(options: ServerOptions): Server {
     const subNames = Object.keys(options.pushers);
     for (const name of subNames) {
@@ -45,14 +50,16 @@ export function startServer(options: ServerOptions): Server {
 }
 
 export class StreamPusher extends Writable {
-    public name: string = 'pusher';
+    public name: string;
+    public mime: string;
     private consumers: Set<Writable> = new Set();
     private pausedConsumers: Set<Writable> = new Set();
     private pastFramesCache: Buffer | undefined;
 
-    constructor(name?: string) {
+    constructor(options: PusherOptions) {
         super();
-        if (name) this.name = name;
+        this.name = options.name ?? 'pusher';
+        this.mime = options.mime;
     }
 
     override _write(chunk: Buffer, encoding: string, callback: StreamCallback): void {
@@ -69,20 +76,21 @@ export class StreamPusher extends Writable {
         callback();
     }
 
-    public addConsumer(consumer: Writable): void {
+    public addConsumer(consumer: ServerResponse): void {
         loaclLogger.debug({ name: this.name }, '添加consumer');
 
         this.consumers.add(consumer);
         const removeSelf = () => this.removeConsumer(consumer);
-        consumer.once('close', removeSelf);
-        consumer.once('error', removeSelf);
         consumer.once('finish', removeSelf);
+        consumer.once('error', removeSelf);
+        consumer.once('close', removeSelf);
+
+        consumer.setHeader('Content-Type', this.mime);
         if (this.pastFramesCache) this.pushToConsumer(consumer, this.pastFramesCache);
     }
 
     public removeConsumer(consumer: Writable): void {
         loaclLogger.debug({ name: this.name }, '移除consumer');
-
         this.consumers.delete(consumer);
         this.pausedConsumers.delete(consumer);
     }

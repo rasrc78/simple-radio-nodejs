@@ -83,7 +83,8 @@ export default class FFmpeg extends Duplex {
                 process.stderr.write(logs);
                 return;
             }
-            logger.info({ name: this.name, source: 'ffmpeg' }, logs);
+            const logsWithoutNewline = logs.at(-1) === '\n' ? logs.slice(0, -1) : logs;
+            logger.info({ name: this.name, source: 'ffmpeg' }, logsWithoutNewline);
         };
         this.ffmpeg.stderr.on('data', (chunk: Buffer) => {
             const string = chunk.toString('utf-8');
