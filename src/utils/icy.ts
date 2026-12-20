@@ -25,6 +25,7 @@ export class IcyMetadataInjector extends Transform {
     private streamTitle: string;
     private streamUrl: string | undefined;
     private currentLength: number = 0;
+    private previousMetadata: string | undefined;
 
     constructor(options: IcyOptions, streamOptions?: TransformOptions) {
         super(streamOptions);
@@ -70,13 +71,15 @@ export class IcyMetadataInjector extends Transform {
         if (metadata.length > METADATA_MAX_LEN - 1) {
             globalLogger.warn({ module: 'icy', metadata }, '元数据过长，尝试进行裁剪');
             if (title.length <= METADATA_MAX_LEN - 1) metadata = title;
-            else metadata = `StreamTitle='${this.streamTitle.slice(0, METADATA_MAX_LEN - 19)}...';`;
+            else metadata = `StreamTitle='${this.streamTitle.slice(0, METADATA_MAX_LEN - 18)}...';`;
         }
+        if (metadata === this.previousMetadata) return Buffer.from([0x00]);
+        this.previousMetadata = metadata;
         const metaBuf = Buffer.from(metadata, 'utf-8');
         const chunkCount = Math.ceil(metaBuf.length / 16);
         const countByte = Buffer.from([chunkCount]);
-        // globalLogger.debug({ module: 'icy', metadata }, '推送元数据');
-        return Buffer.concat([countByte, metaBuf], chunkCount * 16);
+        globalLogger.debug({ module: 'icy', metadata }, '推送元数据');
+        return Buffer.concat([countByte, metaBuf], chunkCount * 16 + 1);
     }
 
     override _transform(chunk: unknown, _encoding: never, callback: TransformCallback): void {
@@ -89,9 +92,13 @@ export class IcyMetadataInjector extends Transform {
         }
 
         const offset = chunk.length - this.currentLength + this.metaint;
+        const before = chunk.subarray(0, offset);
+        const after = chunk.subarray(offset);
         const metadata = this.getMetadata();
-        const merged = Buffer.concat([chunk.subarray(0, offset), metadata, chunk.subarray(offset)]);
-        this.push(merged);
+        this.currentLength = after.length;
+        this.push(before);
+        this.push(metadata);
+        this.push(after);
         callback();
     }
 }
