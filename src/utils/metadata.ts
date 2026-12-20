@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { AppError } from '../common.js';
 
-interface Metadata {
+export interface Metadata {
     title?: string;
     album?: string;
     track?: string;

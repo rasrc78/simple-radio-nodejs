@@ -7,6 +7,7 @@ import FFmpeg from './utils/ffmpeg.js';
 
 import type { MusicData } from './types.js';
 import type { FFmpegConstructorOptions } from './utils/ffmpeg.js';
+import type { IcyOptions } from './utils/icy.js';
 
 const db = new MusicDatabase(config.musicDatabase);
 
@@ -40,16 +41,30 @@ const transformIntoMP3 = new FFmpeg({
     inputOptions: inputOptions,
     outputOptions: mpegOptions,
 });
-const pcmSource = new RadioSource({
+const source = new RadioSource({
     nextMusic: () => resolve(config.musicBaseDir, getNextSong().path),
     cacheSize: config.musicCacheSize,
 });
-const sources = {
-    aac: pcmSource
+const pushers = {
+    aac: source
         .pipe(transformIntoAAC)
         .pipe(new StreamPusher({ name: 'aac-pusher', mime: 'audio/aac' })),
-    mp3: pcmSource
+    mp3: source
         .pipe(transformIntoMP3)
         .pipe(new StreamPusher({ name: 'mp3-pusher', mime: 'audio/mpeg' })),
 };
-startServer({ port: config.serverPort, pushers: sources });
+const icyOptions: Omit<IcyOptions, 'name'> = {
+    description: config.icyDescription,
+    metaint: config.icyMetaint,
+    public: config.icyPublic,
+    url: config.icyUrl,
+    genre: config.icyGenre,
+};
+
+startServer({
+    name: config.radioName,
+    port: config.serverPort,
+    pushers,
+    source,
+    icyOptions,
+});

@@ -3,6 +3,7 @@ import { Readable, ReadableOptions } from 'node:stream';
 import { globalLogger, AppError } from './common.js';
 import FFmpeg from './utils/ffmpeg.js';
 import type { StreamCallback } from './types.js';
+import { extractMetadata } from './utils/metadata.js';
 
 interface RadioSourceOptions extends ReadableOptions {
     cacheSize?: number;
@@ -82,7 +83,7 @@ export class RadioSource extends Readable {
             return;
         }
         if (this.readableEnded || this.destroyed) {
-            logger.debug('pushData()在流不可用时被调用');
+            logger.debug('pushData()在流结束时被调用');
             return;
         }
 
@@ -111,10 +112,16 @@ export class RadioSource extends Readable {
                 logger.warn('缓存消费速度大于获取速度');
                 return;
             }
+            // 获取元数据
+            const metadata = extractMetadata(music, ['title', 'album', 'artist', 'album_artist']);
+            metadata
+                .then((result) => this.emit('metadata', result))
+                .catch((err) => logger.error({ err }, '获取元数据时出错'));
+            // 转码
             const converted = this.convertMusic(music);
             this.activeStream = converted;
             const nextMusic = () => {
-                logger.debug('FFmpeg子进程stdout结束或错误')
+                logger.debug('FFmpeg子进程stdout关闭');
                 this.activeStream = null;
                 this.isPushing = false;
                 this.pushData();
