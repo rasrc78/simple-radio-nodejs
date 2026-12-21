@@ -13,10 +13,9 @@ const db = new MusicDatabase(config.musicDatabase);
 
 const playlist: MusicData[] = db.random(10);
 function getNextSong() {
-    const next = playlist.shift();
-    if (!next) throw new Error('playlist为空');
     if (playlist.length === 0) playlist.push(...db.random(10));
-    return next;
+    const next = playlist.shift();
+    return next ?? null;
 }
 
 const pcmFormat: FFmpegConstructorOptions['outputOptions'] = {
@@ -42,7 +41,10 @@ const transformIntoMP3 = new FFmpeg({
     outputOptions: mpegOptions,
 });
 const source = new RadioSource({
-    nextMusic: () => resolve(config.musicBaseDir, getNextSong().path),
+    nextMusic: () => {
+        const next = getNextSong();
+        return next ? resolve(config.musicBaseDir, next.path) : null;
+    },
     cacheSize: config.musicCacheSize,
 });
 const pushers = {
