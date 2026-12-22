@@ -8,15 +8,14 @@ export type Metadata<K extends string> = Record<K, string> & Record<Exclude<stri
 export async function getMetadata(
     music: Buffer,
     path?: string,
-): Promise<Metadata<'title' | 'artist' | 'duration'>> {
+): Promise<Metadata<'title' | 'artist'>> {
     const streamData = await extract(music);
     const metadata = complete({ metadata: streamData.tags, path });
-    return { ...metadata, duration: streamData.duration };
+    return metadata;
 }
 
 export interface StreamData {
     tags: Metadata<string>;
-    duration: string; // 以秒为单位
 }
 interface ErrorData {
     code: number;
@@ -32,7 +31,7 @@ export function extract(music: Buffer): Promise<StreamData> {
         '-v', 'quiet',
         '-show_error',
         '-select_streams', 'a:0',
-        '-show_entries', 'stream:stream_tags',
+        '-show_entries', 'stream_tags',
         '-of', 'json',
         '-i', 'pipe:0',
     ];
