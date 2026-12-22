@@ -124,7 +124,7 @@ export class RadioSource extends Readable {
             const metadata = this.extractMetadata(music, path);
             metadata.then(
                 (result) => {
-                    logger.debug({ metadata }, '获取到元数据');
+                    logger.debug({ metadata: result }, '获取到元数据');
                     this.emit('metadata', result);
                 },
                 (err) => logger.error({ err }, '获取元数据时出错'),

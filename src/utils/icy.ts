@@ -124,19 +124,18 @@ export class IcyMetadataUpdater {
             else this.streamTitle = newTitle;
             for (const icy of this.targets) {
                 if (!icy.closed || !icy.destroyed) icy.update(this.streamTitle);
-                else {
-                    globalLogger.warn({ module: 'icy' }, '无效ICY实例存在活动列表中');
-                    this.remove(icy);
-                }
+                else this.remove(icy); // 懒得监听一堆事件了，就这一处清理无效ICY实例
             }
         });
     }
 
     public add(icy: IcyMetadataInjector) {
+        globalLogger.warn({ module: 'icy' }, '添加ICY实例到更新列表');
         this.targets.add(icy);
         if (this.streamTitle) icy.update(this.streamTitle, this.streamUrl);
     }
     public remove(icy: IcyMetadataInjector) {
+        globalLogger.warn({ module: 'icy' }, '移除ICY实例从更新列表');
         this.targets.delete(icy);
     }
 
