@@ -66,7 +66,7 @@ export default class FFmpeg extends Duplex {
 
         this.ffmpeg = spawn('ffmpeg', args, { signal: streamOptions?.signal });
         this.ffmpeg.once('error', (err) => {
-            logger.debug({ name: this.name, err }, 'FFmpeg子进程错误');
+            logger.debug({ name: this.name, err }, 'FFmpeg子进程出错');
             this.destroy(err);
         });
         this.ffmpeg.once('close', (code: number | null) => {

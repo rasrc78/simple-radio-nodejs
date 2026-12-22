@@ -2,17 +2,18 @@ import { resolve } from 'path';
 import { startServer, StreamPusher } from './server.js';
 import { RadioSource } from './source.js';
 import { MusicDatabase } from './database.js';
+import { getMetadata } from './utils/metadata.js';
+import { IcyMetadataInjector, IcyMetadataUpdater } from './utils/icy.js';
 import config from './config.js';
 import FFmpeg from './utils/ffmpeg.js';
 
 import type { MusicData } from './types.js';
 import type { FFmpegConstructorOptions } from './utils/ffmpeg.js';
-import type { IcyOptions } from './utils/icy.js';
 
 const db = new MusicDatabase(config.musicDatabase);
 
 const playlist: MusicData[] = db.random(10);
-function getNextSong() {
+function getNextMusicData() {
     if (playlist.length === 0) playlist.push(...db.random(10));
     const next = playlist.shift();
     return next ?? null;
@@ -41,11 +42,12 @@ const transformIntoMP3 = new FFmpeg({
     outputOptions: mpegOptions,
 });
 const source = new RadioSource({
+    cacheSize: config.musicCacheSize,
     nextMusic: () => {
-        const next = getNextSong();
+        const next = getNextMusicData();
         return next ? resolve(config.musicBaseDir, next.path) : null;
     },
-    cacheSize: config.musicCacheSize,
+    getMetadata,
 });
 const pushers = {
     aac: source
@@ -55,18 +57,12 @@ const pushers = {
         .pipe(transformIntoMP3)
         .pipe(new StreamPusher({ name: 'mp3-pusher', mime: 'audio/mpeg' })),
 };
-const icyOptions: Omit<IcyOptions, 'name'> = {
-    description: config.icyDescription,
-    metaint: config.icyMetaint,
-    public: config.icyPublic,
-    url: config.icyUrl,
-    genre: config.icyGenre,
-};
 
-startServer({
-    name: config.radioName,
-    port: config.serverPort,
-    pushers,
-    source,
-    icyOptions,
-});
+const icyUpdater = new IcyMetadataUpdater(source);
+function createIcy() {
+    const icy = new IcyMetadataInjector({ name: config.radioName, ...config.icy });
+    icyUpdater.add(icy);
+    return icy;
+}
+
+startServer({ port: config.serverPort, pushers, createIcy });

@@ -1,5 +1,7 @@
 import { Transform, TransformCallback, TransformOptions } from 'node:stream';
 import { globalLogger } from '../common.js';
+import type { RadioSource } from '../source.js';
+import type { Metadata } from './metadata.js';
 
 export interface IcyOptions {
     name: string;
@@ -46,12 +48,12 @@ export class IcyMetadataInjector extends Transform {
             'Icy-Public': this.public,
             'Icy-URL': this.url,
             'Icy-Genre': this.genre,
-            'Icy-BR': this.bitrate || undefined,
+            'Icy-BR': this.bitrate || undefined, // TODO
         };
     }
 
     public update(title: string, url?: string): void {
-        globalLogger.debug({ module: 'icy', title, url }, '元数据更新');
+        // globalLogger.debug({ module: 'icy', title, url }, '元数据更新');
         this.streamTitle = title;
         if (!this.url) this.streamUrl = url;
     }
@@ -78,19 +80,11 @@ export class IcyMetadataInjector extends Transform {
         const metaBuf = Buffer.from(metadata, 'utf-8');
         const chunkCount = Math.ceil(metaBuf.length / 16);
         const countByte = Buffer.from([chunkCount]);
-        globalLogger.debug({ module: 'icy', metadata }, '推送元数据');
+        // globalLogger.debug({ module: 'icy', metadata }, '推送元数据');
         return Buffer.concat([countByte, metaBuf], chunkCount * 16 + 1);
     }
 
-    override _transform(chunk: unknown, _encoding: never, callback: TransformCallback): void {
-        if (!(chunk instanceof Buffer)) return;
-        this.currentLength += chunk.length;
-        if (this.metaint > this.currentLength) {
-            this.push(chunk);
-            callback();
-            return;
-        }
-
+    private _push(chunk: Buffer) {
         const offset = chunk.length - this.currentLength + this.metaint;
         const before = chunk.subarray(0, offset);
         const after = chunk.subarray(offset);
@@ -98,7 +92,61 @@ export class IcyMetadataInjector extends Transform {
         this.currentLength = after.length;
         this.push(before);
         this.push(metadata);
+        if (after.length > this.metaint) {
+            this._push(after);
+            return;
+        }
         this.push(after);
+    }
+
+    override _transform(chunk: unknown, _encoding: never, callback: TransformCallback): void {
+        if (!(chunk instanceof Buffer)) return;
+        this.currentLength += chunk.length;
+        if (this.metaint >= this.currentLength) {
+            this.push(chunk);
+            callback();
+            return;
+        }
+        this._push(chunk);
         callback();
+    }
+}
+
+export class IcyMetadataUpdater {
+    public streamTitle: string | undefined;
+    public streamUrl: string | undefined;
+    private targets = new Set<IcyMetadataInjector>();
+
+    constructor(source: RadioSource) {
+        source.on('metadata', (metadata: Metadata<string>) => {
+            const newTitle = this.formater(metadata);
+            if (!newTitle) this.streamTitle = 'where is title?  Σ(っ °Д °;)っ';
+            else this.streamTitle = newTitle;
+            for (const icy of this.targets) {
+                if (!icy.closed || !icy.destroyed) icy.update(this.streamTitle);
+                else {
+                    globalLogger.warn({ module: 'icy' }, '无效ICY实例存在活动列表中');
+                    this.remove(icy);
+                }
+            }
+        });
+    }
+
+    public add(icy: IcyMetadataInjector) {
+        this.targets.add(icy);
+        if (this.streamTitle) icy.update(this.streamTitle, this.streamUrl);
+    }
+    public remove(icy: IcyMetadataInjector) {
+        this.targets.delete(icy);
+    }
+
+    private formater(metadata: Metadata<string>): string | null {
+        const title = metadata['title'];
+        if (!title) return null;
+        const artist = metadata['artist'];
+        const circle = metadata['album_artist'];
+        if (!artist && !circle) return title;
+        if (circle && artist && circle !== artist) return `${circle}(${artist}) - ${title}`;
+        return `${circle || artist} - ${title}`;
     }
 }

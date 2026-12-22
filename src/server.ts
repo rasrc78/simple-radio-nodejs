@@ -5,18 +5,14 @@ import { globalLogger, AppError } from './common.js';
 import { IcyMetadataInjector } from './utils/icy.js';
 import type { StreamCallback } from './types.js';
 import type { Server } from 'node:http';
-import type { RadioSource } from './source.js';
-import type { IcyOptions } from './utils/icy.js';
-import type { Metadata } from './utils/metadata.js';
 
 const logger = globalLogger.child({ module: 'server' });
 
 interface ServerOptions {
-    name: string;
     port: number;
     pushers: Record<string, StreamPusher>;
-    source?: RadioSource;
-    icyOptions?: Omit<IcyOptions, 'name'>;
+    createIcy(): IcyMetadataInjector;
+    
 }
 interface PusherOptions {
     name?: string;
@@ -30,24 +26,6 @@ export function startServer(options: ServerOptions): Server {
             throw new AppError('sources包含非法名称', { name });
         }
     }
-    let icyTitle = options.name;
-    const activeIcies = new Set<IcyMetadataInjector>();
-    options.source?.on('metadata', (metadata: Metadata) => {
-        logger.debug({ metadata }, '获取到元数据');
-        const title = metadata.title ?? '[Unknown Title]';
-        const artist = metadata.artist;
-        const circle = metadata.album_artist;
-        let mergedArtist: string | undefined = circle ?? artist;
-        if (artist && circle) mergedArtist = `${circle} feat.${artist}`;
-        icyTitle = (mergedArtist ?? '[Unknown Artist]') + ' - ' + title;
-        for (const icy of activeIcies) {
-            if (!icy.closed || !icy.destroyed) icy.update(icyTitle);
-            else {
-                logger.warn('无效ICY实例存在活动列表中');
-                activeIcies.delete(icy);
-            }
-        }
-    });
 
     const server = createServer((req, resp) => {
         logger.debug(
@@ -66,21 +44,24 @@ export function startServer(options: ServerOptions): Server {
                 resp.end();
                 return;
             }
+            // 默认的consumer是ServerResponse实例
             let consumer: Writable = resp;
-            let flush = () => pusher.removeConsumer(consumer);
+            let flush = (err: unknown) => {
+                if (err instanceof Error) logger.error({ err });
+                pusher.removeConsumer(consumer);
+            };
+            // 当连接启用ICY时，consumer为ICY实例
             if (req.headers['icy-metadata'] === '1') {
                 logger.debug('新建ICY实例');
-                const icy = new IcyMetadataInjector({ name: options.name, ...options.icyOptions });
-                activeIcies.add(icy);
+                const icy = options.createIcy();
                 consumer = icy;
-                flush = () => {
+                flush = (err: unknown) => {
+                    if (err instanceof Error) logger.error({ err });
                     pusher.removeConsumer(consumer);
-                    activeIcies.delete(icy);
                     icy.destroy();
                 };
                 resp.setHeaders(icy.getHeaders());
                 icy.pipe(resp);
-                icy.update(icyTitle);
                 icy.once('error', (err: Error) => logger.error({ err }));
                 icy.once('close', () => logger.debug('ICY实例被关闭'));
             }
@@ -96,12 +77,17 @@ export function startServer(options: ServerOptions): Server {
     return server;
 }
 
+interface FramesCacheItem {
+    time: number;
+    data: Buffer;
+}
 export class StreamPusher extends Writable {
     public name: string;
     public mime: string;
     private consumers: Set<Writable> = new Set();
     private pausedConsumers: Set<Writable> = new Set();
-    private pastFramesCache: Buffer | undefined;
+    private framesCache: FramesCacheItem[] = [];
+    private framesCacheTimeLength: number = 2000;
 
     constructor(options: PusherOptions) {
         super();
@@ -112,21 +98,26 @@ export class StreamPusher extends Writable {
     override _write(chunk: Buffer, encoding: string, callback: StreamCallback): void {
         // FFmpeg的输出会以完整的帧为基本单位，所以chunk中是多个完整的帧
         if (encoding !== 'buffer') {
-            logger.debug({ name: this.name }, '输入chunk不是buffer');
+            logger.debug({ name: this.name }, '传入的chunk不是buffer');
             callback();
             return;
         }
+        const now = Date.now();
+        this.framesCache.push({ time: now, data: chunk });
+        while (this.framesCache[0] && now - this.framesCache[0].time > this.framesCacheTimeLength)
+            this.framesCache.shift();
         for (const consumer of this.consumers) {
             this.pushToConsumer(consumer, chunk);
         }
-        this.pastFramesCache = chunk;
         callback();
     }
 
     public addConsumer(consumer: Writable): void {
         logger.debug({ name: this.name }, '添加consumer');
         this.consumers.add(consumer);
-        if (this.pastFramesCache) this.pushToConsumer(consumer, this.pastFramesCache);
+        for (const item of this.framesCache) {
+            this.pushToConsumer(consumer, item.data);
+        }
     }
 
     public removeConsumer(consumer: Writable): void {

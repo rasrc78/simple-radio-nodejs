@@ -3,19 +3,25 @@ import { Readable, ReadableOptions } from 'node:stream';
 import { globalLogger, AppError } from './common.js';
 import FFmpeg from './utils/ffmpeg.js';
 import type { StreamCallback } from './types.js';
-import { extractMetadata } from './utils/metadata.js';
+import type { Metadata } from './utils/metadata.js';
 
 interface RadioSourceOptions extends ReadableOptions {
     cacheSize?: number;
     nextMusic(): string | null;
+    getMetadata(music: Buffer, path?: string): Promise<Metadata<string>>;
+}
+interface CacheItem {
+    path: string;
+    data: Buffer;
 }
 
 const logger = globalLogger.child({ module: 'source' });
 
 export class RadioSource extends Readable {
     public cacheSize: number = 2;
-    private cache: Buffer[] = [];
+    private cache: CacheItem[] = [];
     private nextMusic;
+    private extractMetadata;
     private isPushing = false;
     private isCaching = false;
     private activeStream: Readable | null = null;
@@ -27,14 +33,15 @@ export class RadioSource extends Readable {
             throw new AppError('cacheLimit不能小于2');
         }
         this.nextMusic = options.nextMusic;
+        this.extractMetadata = options.getMetadata;
         this.cacheSize = options.cacheSize ?? 2;
         this.signal = options.signal;
     }
 
     override _construct(callback: StreamCallback): void {
         this.cacheMusic()
-            .then((music) => {
-                if (music) this.cache[0] = music;
+            .then((item) => {
+                if (item) this.cache[0] = item;
                 callback();
             })
             .catch(callback);
@@ -45,12 +52,12 @@ export class RadioSource extends Readable {
         this.pushData();
     }
 
-    private cacheMusic(): Promise<Buffer | null> {
-        const next = this.nextMusic();
-        if (!next) return Promise.resolve(null);
-        logger.debug({ path: next }, '缓存歌曲');
-        const music = readFile(next);
-        return music;
+    private async cacheMusic(): Promise<CacheItem | null> {
+        const path = this.nextMusic();
+        if (!path) return Promise.resolve(null);
+        logger.debug({ path: path }, '缓存歌曲');
+        const music = await readFile(path);
+        return { path, data: music };
     }
 
     private convertMusic(music: Buffer): Readable {
@@ -70,7 +77,7 @@ export class RadioSource extends Readable {
         );
 
         ffmpeg.once('error', (err) => {
-            logger.debug({ err }, 'FFmpeg子进程错误');
+            logger.debug({ err }, 'FFmpeg子进程出错');
             this.destroy(err);
         });
         ffmpeg.end(music);
@@ -88,8 +95,8 @@ export class RadioSource extends Readable {
         }
 
         if (!this.activeStream) {
-            const music = this.cache.shift();
-            if (!music && !this.isCaching) {
+            const cacheItem = this.cache.shift();
+            if (!cacheItem && !this.isCaching) {
                 logger.debug('播放队列结束');
                 this.push(null);
                 return;
@@ -98,9 +105,9 @@ export class RadioSource extends Readable {
                 this.isCaching = true;
                 const tasks = [];
                 for (let i = 0; i < this.cacheSize - this.cache.length - 1; i++) {
-                    const task = this.cacheMusic().then((music) => {
-                        if (!music) return;
-                        this.cache[this.cache.length + i] = music;
+                    const task = this.cacheMusic().then((item) => {
+                        if (!item) return;
+                        this.cache[this.cache.length + i] = item;
                     });
                     tasks.push(task);
                 }
@@ -108,15 +115,20 @@ export class RadioSource extends Readable {
                 after.catch((err) => this.destroy(err)).finally(() => (this.isCaching = false));
             }
 
-            if (!music) {
+            if (!cacheItem) {
                 logger.warn('缓存消费速度大于获取速度');
                 return;
             }
+            const { path, data: music } = cacheItem;
             // 获取元数据
-            const metadata = extractMetadata(music, ['title', 'album', 'artist', 'album_artist']);
-            metadata
-                .then((result) => this.emit('metadata', result))
-                .catch((err) => logger.error({ err }, '获取元数据时出错'));
+            const metadata = this.extractMetadata(music, path);
+            metadata.then(
+                (result) => {
+                    logger.debug({ metadata }, '获取到元数据');
+                    this.emit('metadata', result);
+                },
+                (err) => logger.error({ err }, '获取元数据时出错'),
+            );
             // 转码
             const converted = this.convertMusic(music);
             this.activeStream = converted;
