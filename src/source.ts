@@ -8,7 +8,7 @@ import type { Metadata } from './utils/metadata.js';
 interface RadioSourceOptions extends ReadableOptions {
     cacheSize?: number;
     nextMusic(): string | null;
-    getMetadata(music: Buffer, path?: string): Promise<Metadata<string>>;
+    getMetadata(music: Buffer, path?: string): Promise<Metadata>;
 }
 interface CacheItem {
     path: string;

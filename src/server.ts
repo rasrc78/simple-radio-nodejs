@@ -11,7 +11,7 @@ const logger = globalLogger.child({ module: 'server' });
 interface ServerOptions {
     port: number;
     pushers: Record<string, StreamPusher>;
-    createIcy(): IcyMetadataInjector;
+    createIcy(name: string): IcyMetadataInjector; // 这里的name和pushers中的键相同
     
 }
 interface PusherOptions {
@@ -53,7 +53,7 @@ export function startServer(options: ServerOptions): Server {
             // 当连接启用ICY时，consumer为ICY实例
             if (req.headers['icy-metadata'] === '1') {
                 logger.debug('新建ICY实例');
-                const icy = options.createIcy();
+                const icy = options.createIcy(parsedUri.base);
                 consumer = icy;
                 flush = (err: unknown) => {
                     if (err instanceof Error) logger.error({ err });
@@ -114,10 +114,10 @@ export class StreamPusher extends Writable {
 
     public addConsumer(consumer: Writable): void {
         logger.debug({ name: this.name }, '添加consumer');
-        this.consumers.add(consumer);
         for (const item of this.framesCache) {
             this.pushToConsumer(consumer, item.data);
         }
+        this.consumers.add(consumer);
     }
 
     public removeConsumer(consumer: Writable): void {

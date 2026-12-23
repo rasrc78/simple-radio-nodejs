@@ -3,19 +3,17 @@ import { globalLogger, AppError } from '../common.js';
 
 const logger = globalLogger.child({ module: 'metadata' });
 
-// 此外常见的还有 album, album_artist, track
-export type Metadata<K extends string> = Record<K, string> & Record<Exclude<string, K>, string>;
-export async function getMetadata(
-    music: Buffer,
-    path?: string,
-): Promise<Metadata<'title' | 'artist'>> {
-    const streamData = await extract(music);
-    const metadata = complete({ metadata: streamData.tags, path });
-    return metadata;
+// 常见的标签有 title, artist, album, album_artist, track
+export type Metadata = Record<string, string>;
+export function createMetadataGetter(options: CompletionOptions) {
+    return async (music: Buffer, path?: string): Promise<Metadata> => {
+        const streamData = await extract(music);
+        return complete({ tags: streamData.tags, path }, options);
+    };
 }
 
 export interface StreamData {
-    tags: Metadata<string>;
+    tags: Metadata;
 }
 interface ErrorData {
     code: number;
@@ -79,7 +77,7 @@ export function extract(music: Buffer): Promise<StreamData> {
 }
 
 export interface CompletionSources {
-    metadata?: Metadata<string>;
+    tags?: Metadata;
     path?: string;
 }
 interface PathMatch {
@@ -90,18 +88,9 @@ export interface CompletionOptions {
     fallback?: Record<string, string>;
     pathMatch?: PathMatch;
 }
-export function complete(
-    sources: CompletionSources,
-    options: CompletionOptions = {},
-): Metadata<'title' | 'artist'> {
+export function complete(sources: CompletionSources, options: CompletionOptions = {}): Metadata {
     const pathMatch = options.pathMatch;
-    const fallback: Record<string, string> = {
-        artist: '[Unknown Artist]',
-        title: '[Unknown Title]',
-        ...options.fallback,
-    };
-    const { metadata, path } = sources;
-
+    const { tags: metadata, path } = sources;
     let metadataFromPath: string[][] = [];
     if (path && pathMatch) {
         const match = path.match(pathMatch.regex);
@@ -110,7 +99,7 @@ export function complete(
         }
         logger.debug({ match, map: pathMatch.map }, '从路径中提取到元数据');
     }
-    return { ...fallback, ...Object.fromEntries(metadataFromPath), ...metadata };
+    return { ...options.fallback, ...Object.fromEntries(metadataFromPath), ...metadata };
 }
 
 function keysToLowerCase<T extends object>(obj: T): T {

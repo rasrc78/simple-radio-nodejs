@@ -118,28 +118,28 @@ export class IcyMetadataUpdater {
     private targets = new Set<IcyMetadataInjector>();
 
     constructor(source: RadioSource) {
-        source.on('metadata', (metadata: Metadata<string>) => {
+        source.on('metadata', (metadata: Metadata) => {
             const newTitle = this.formater(metadata);
             if (!newTitle) this.streamTitle = 'where is title?  Σ(っ °Д °;)っ';
             else this.streamTitle = newTitle;
             for (const icy of this.targets) {
                 if (!icy.closed || !icy.destroyed) icy.update(this.streamTitle);
-                else this.remove(icy); // 懒得监听一堆事件了，就这一处清理无效ICY实例
+                else this.remove(icy);
             }
         });
     }
 
     public add(icy: IcyMetadataInjector) {
-        globalLogger.warn({ module: 'icy' }, '添加ICY实例到更新列表');
-        this.targets.add(icy);
         if (this.streamTitle) icy.update(this.streamTitle, this.streamUrl);
+        this.targets.add(icy);
+        globalLogger.debug({ module: 'icy', size: this.targets.size }, '添加ICY实例到更新列表');
     }
     public remove(icy: IcyMetadataInjector) {
-        globalLogger.warn({ module: 'icy' }, '移除ICY实例从更新列表');
         this.targets.delete(icy);
+        globalLogger.debug({ module: 'icy', rest: this.targets.size }, '从更新列表移除ICY实例');
     }
 
-    private formater(metadata: Metadata<string>): string | null {
+    private formater(metadata: Metadata): string | null {
         const title = metadata['title'];
         if (!title) return null;
         const artist = metadata['artist'];
