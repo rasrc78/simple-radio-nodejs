@@ -4,7 +4,7 @@
   "scripts": {
     "start": "pnpm tsc && node ./dist/index.js",
     "test": "node --import=tsx --test",
-    "dev": "LOG_LEVEL=debug node -C development --import=tsx --trace-uncaught ./src/index.ts",
+    "dev": "LOG_LEVEL=debug node -C development --import=tsx --trace-uncaught --trace-warnings ./src/index.ts",
     "scan": "node -C development --import=tsx src/tools/scanMusic.ts"
   },
   "imports": {
